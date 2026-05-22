@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <key>Label</key>
+    <string>com.laapartmentradar.scrape</string>
+    <key>ProgramArguments</key>
+    <array>
+      <string>/usr/bin/env</string>
+      <string>zsh</string>
+      <string>-lc</string>
+      <string>cd /Users/kellenriley/Documents/la-apartment-dashboard && export REMOTE_DASHBOARD_URL=https://your-render-app.onrender.com && export SYNC_SECRET=replace-this-with-your-render-sync-secret && npm run scrape:sync</string>
+    </array>
+    <key>StartCalendarInterval</key>
+    <array>
+      <dict>
+        <key>Hour</key>
+        <integer>8</integer>
+        <key>Minute</key>
+        <integer>0</integer>
+      </dict>
+      <dict>
+        <key>Hour</key>
+        <integer>13</integer>
+        <key>Minute</key>
+        <integer>0</integer>
+      </dict>
+      <dict>
+        <key>Hour</key>
+        <integer>19</integer>
+        <key>Minute</key>
+        <integer>0</integer>
+      </dict>
+    </array>
+    <key>StandardOutPath</key>
+    <string>/tmp/la-apartment-radar.log</string>
+    <key>StandardErrorPath</key>
+    <string>/tmp/la-apartment-radar-error.log</string>
+    <key>RunAtLoad</key>
+    <true/>
+  </dict>
+</plist>

@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: la-apartment-radar
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: ALLOW_SERVER_REFRESH
+        value: "false"
+      - key: SYNC_SECRET
+        generateValue: true

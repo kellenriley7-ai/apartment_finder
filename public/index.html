@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LA Apartment Radar</title>
+    <meta
+      name="description"
+      content="A shareable LA apartment dashboard with live sources, saved filters, and friend-friendly review cards."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="hero">
+        <div class="hero-copy">
+          <p class="eyebrow">Apartment hunting, without tab chaos</p>
+          <h1>LA Apartment Radar</h1>
+          <p class="hero-text">
+            Pull listings into one dashboard, tune your filters, and share the same live view with a friend.
+          </p>
+          <div class="hero-actions">
+            <button id="refreshButton" class="primary-button" type="button">Refresh Listings</button>
+            <button id="shareButton" class="ghost-button" type="button">Copy Share Link</button>
+          </div>
+        </div>
+        <div class="hero-panel">
+          <div class="hero-stat">
+            <span>Current search zone</span>
+            <strong id="heroNeighborhoods">Silver Lake, Los Feliz, Echo Park</strong>
+          </div>
+          <div class="hero-stat">
+            <span>Last refresh</span>
+            <strong id="lastRefreshLabel">Loading...</strong>
+          </div>
+          <div class="hero-stat">
+            <span>Sources</span>
+            <strong>Apartments.com browser scrape + optional sample data</strong>
+          </div>
+        </div>
+      </header>
+
+      <main class="layout">
+        <aside class="filters-card">
+          <div class="card-header">
+            <div>
+              <p class="section-kicker">Filters</p>
+              <h2>Dial in your match</h2>
+            </div>
+            <button id="savePresetButton" class="text-button" type="button">Save Preset</button>
+          </div>
+
+          <form id="filtersForm" class="filters-grid">
+            <label>
+              Neighborhoods
+              <textarea
+                id="neighborhoods"
+                name="neighborhoods"
+                rows="3"
+                placeholder="Silver Lake, Los Feliz, Culver City"
+              ></textarea>
+            </label>
+
+            <div class="two-up">
+              <label>
+                Min Price
+                <input id="minPrice" name="minPrice" type="number" min="0" step="25" />
+              </label>
+              <label>
+                Max Price
+                <input id="maxPrice" name="maxPrice" type="number" min="0" step="25" />
+              </label>
+            </div>
+
+            <div class="three-up">
+              <label>
+                Beds
+                <input id="minBeds" name="minBeds" type="number" min="0" step="1" />
+              </label>
+              <label>
+                Baths
+                <input id="minBaths" name="minBaths" type="number" min="0" step="0.5" />
+              </label>
+              <label>
+                Sq Ft
+                <input id="minSqft" name="minSqft" type="number" min="0" step="25" />
+              </label>
+            </div>
+
+            <div class="two-up toggles">
+              <label class="toggle">
+                <input id="petsAllowed" name="petsAllowed" type="checkbox" />
+                <span>Pet friendly only</span>
+              </label>
+              <label class="toggle">
+                <input id="parking" name="parking" type="checkbox" />
+                <span>Parking only</span>
+              </label>
+            </div>
+
+            <label>
+              Must include
+              <input id="keywords" name="keywords" type="text" placeholder="laundry, balcony" />
+            </label>
+
+            <label>
+              Exclude
+              <input id="excludeKeywords" name="excludeKeywords" type="text" placeholder="co-living, shared" />
+            </label>
+
+            <div class="two-up">
+              <label>
+                Sort
+                <select id="sort" name="sort">
+                  <option value="newest">Newest first</option>
+                  <option value="priceLow">Lowest price</option>
+                  <option value="priceHigh">Highest price</option>
+                </select>
+              </label>
+
+              <fieldset class="source-fieldset">
+                <legend>Sources</legend>
+                <label class="toggle">
+                  <input id="sourceApartments" name="sources" type="checkbox" value="apartments" />
+                  <span>Apartments.com</span>
+                </label>
+                <label class="toggle">
+                  <input id="sourceSeed" name="sources" type="checkbox" value="seed" />
+                  <span>Sample data</span>
+                </label>
+              </fieldset>
+            </div>
+
+            <div class="form-actions">
+              <button class="primary-button" type="submit">Apply Filters</button>
+              <button id="resetButton" class="ghost-button" type="button">Reset</button>
+            </div>
+          </form>
+        </aside>
+
+        <section class="results-column">
+          <div class="metrics-grid" id="metricsGrid"></div>
+
+          <div class="results-toolbar">
+            <div>
+              <p class="section-kicker">Results</p>
+              <h2 id="resultsHeadline">Loading listings...</h2>
+            </div>
+            <div id="sourceSummary" class="source-summary"></div>
+          </div>
+
+          <div id="statusBanner" class="status-banner" hidden></div>
+          <div id="listingsGrid" class="listings-grid"></div>
+        </section>
+      </main>
+    </div>
+
+    <template id="listingTemplate">
+      <article class="listing-card">
+        <div class="listing-topline">
+          <span class="pill source-pill"></span>
+          <span class="pill meta-pill"></span>
+        </div>
+        <h3 class="listing-title"></h3>
+        <p class="listing-price"></p>
+        <p class="listing-details"></p>
+        <p class="listing-description"></p>
+        <div class="listing-flags"></div>
+        <div class="listing-footer">
+          <span class="listing-time"></span>
+          <a class="listing-link" target="_blank" rel="noreferrer">Open listing</a>
+        </div>
+      </article>
+    </template>
+
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>

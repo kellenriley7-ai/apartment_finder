@@ -1,0 +1,19 @@
+{
+  "name": "la-apartment-dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Shareable LA apartment dashboard with filters and scraper/import adapters.",
+  "scripts": {
+    "dev": "node src/server.js",
+    "start": "NODE_ENV=production node src/server.js",
+    "scrape:apartments": "node src/scripts/scrape-apartments.js",
+    "sync:remote": "node src/scripts/sync-remote-cache.js",
+    "scrape:sync": "node src/scripts/scrape-and-sync.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.53.0",
+    "express": "^4.21.2",
+    "puppeteer-core": "^25.0.4"
+  }
+}
