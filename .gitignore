@@ -2,3 +2,14 @@ node_modules
 .DS_Store
 npm-debug.log*
 .chrome-profile
+.uc-chrome-profile
+.selenium-chrome-profile
+.env
+data/debug
+__pycache__
+*.pyc
+data/favorites.json
+data/last_run.json
+data/review_queue.json
+data/seen.json
+data/logs

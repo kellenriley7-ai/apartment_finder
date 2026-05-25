@@ -1,148 +1,238 @@
 # LA Apartment Radar
 
-A shareable apartment-hunting dashboard for Los Angeles with:
+A shareable LA apartment-hunting dashboard with:
 
 - filterable listings across neighborhoods and budget ranges
-- an Apartments.com browser-scraper path plus cached results
-- a polished web UI you can publish and send to a friend
+- an `undetected-chromedriver` Apartments.com scrape path
+- optional Google Sheets export after each scrape
+- pipeline artifacts for `seen`, review queue, favorites, and last-run health
 - optional sample seed data for demos and UI testing
-- a local scrape-to-cloud sync path that keeps your deployed dashboard updated
+- a polished web UI you can publish and share with a friend
 
-## What this is good for
+## How it works
 
-This project gives you a practical base for apartment discovery without juggling many tabs. It is designed so you can:
+The app runs a Python `undetected-chromedriver` worker against Apartments.com, parses visible listings into apartment cards, stores the latest results in `data/latest-listings.json` or optional Supabase storage, and can overwrite a Google Sheet tab with the latest scrape rows.
 
-- tune filters for neighborhoods, price, beds, baths, pet policy, parking, and keywords
-- refresh listings from a local Chrome-powered Apartments.com scrape
-- copy a share link that opens the same filtered view for someone else
-- add more adapters later for additional listing sites or APIs
+The dashboard follows a resilient monitoring pipeline:
 
-## Apartments.com note
+- fetched listings are normalized into one schema
+- every listing gets a stable `seen` record
+- newly matching listings are added to `data/review_queue.json`
+- saved listings are tracked in `data/favorites.json`
+- source health and run summaries are written to `data/last_run.json` and `data/logs/*.jsonl`
 
-This version is set up around a browser-session scrape of Apartments.com instead of a plain server-side fetch. In practice, Apartments.com may still block some automated sessions with edge protection. When that happens, the dashboard keeps the last successful cached scrape in `data/latest-listings.json` so your published view still has something shareable.
+## Important note
 
-If you received written permission from Apartments.com support for personal, noncommercial use, keep that for your records. This project does not include or rely on any official Apartments.com API.
+`undetected-chromedriver` can reduce basic webdriver fingerprinting, but it does not guarantee access. Apartments.com may still block automated sessions. This implementation includes:
+
+- a persistent Chrome user-data directory
+- optional visible Chrome mode
+- manual recovery prompts
+- debug snapshots in `data/debug/`
+
+That makes it practical for local use on your Mac, but not something I’d trust in a cheap hosted container.
 
 ## Local setup
 
+Install Node dependencies:
+
 ```bash
 npm install
+```
+
+Install Python scraper dependencies:
+
+```bash
+python3 -m pip install undetected-chromedriver selenium
+```
+
+Start the dashboard:
+
+```bash
 npm run dev
 ```
 
 Open `http://localhost:3000`.
 
-To run a dedicated scrape and update the local cache:
+To run a cache refresh manually:
 
 ```bash
-npm run scrape:apartments
+npm run scrape:uc
 ```
 
-Helpful environment variables:
+If Google Sheets is configured, that same scrape command also syncs the current listings into your spreadsheet.
 
-- `CHROME_PATH` to point at a Chrome/Chromium binary
-- `APARTMENTS_USER_DATA_DIR` to reuse a Chrome profile that can already access Apartments.com
-- `APARTMENTS_SEARCH_URL` to target a different Apartments.com search page
-- `REMOTE_DASHBOARD_URL` for pushing scraped results to your deployed dashboard
-- `SYNC_SECRET` to authorize imports into the deployed dashboard
-- `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` for persistent hosted storage
+## Required undetected-chromedriver config
+
+Set these variables locally:
+
+- `APARTMENTS_SEARCH_URL`
+- `UCD_PYTHON_BIN`
+- `UCD_CHROME_BINARY`
+- `UCD_USER_DATA_DIR`
+
+Useful optional settings:
+
+- `UCD_PROFILE_DIRECTORY`
+- `UCD_HEADLESS=false`
+- `UCD_MANUAL_RECOVERY=true`
+- `UCD_TIMEOUT_MS=60000`
+- `UCD_PAGE_DELAY_MS=3500`
+- `UCD_MAX_PAGES=12`
+- `UCD_SEARCH_DELAY_MS=4500`
+- `UCD_DEBUG_DIR`
+- `UCD_SOURCE_LABEL`
+- `ALLOWED_ZIP_CODES`
+- `ALLOWED_LOCALITIES`
+- `APARTMENTS_ZIP_SLUG_OVERRIDES`
+- `APARTMENTS_EXTRA_SEARCH_SLUGS`
+- `GOOGLE_SHEETS_SPREADSHEET_ID`
+- `GOOGLE_SHEETS_SHEET_NAME`
+- `GOOGLE_SERVICE_ACCOUNT_KEY_FILE`
+- `GOOGLE_SERVICE_ACCOUNT_JSON`
+
+Example `.env` values:
+
+```bash
+APARTMENTS_SEARCH_URL=https://www.apartments.com/apartments/los-angeles-ca/min-2-bedrooms-2-bathrooms-under-4000/fitness-center/?bb=zxy-y07gnN2rht4I
+ALLOWED_ZIP_CODES=90004,90005,90020,90025,90029,90064,90066,90291,90292
+ALLOWED_LOCALITIES=Hollywood
+APARTMENTS_ZIP_SLUG_OVERRIDES=90291=venice-ca-90291,90292=marina-del-rey-ca-90292
+APARTMENTS_EXTRA_SEARCH_SLUGS=hollywood-ca
+UCD_PYTHON_BIN=python3
+UCD_CHROME_BINARY=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+UCD_USER_DATA_DIR=/Users/yourname/Documents/la-apartment-dashboard/.uc-chrome-profile
+UCD_PROFILE_DIRECTORY=Default
+UCD_HEADLESS=false
+UCD_MANUAL_RECOVERY=true
+UCD_TIMEOUT_MS=60000
+UCD_PAGE_DELAY_MS=3500
+UCD_MAX_PAGES=12
+UCD_SEARCH_DELAY_MS=4500
+GOOGLE_SHEETS_SPREADSHEET_ID=your-spreadsheet-id
+GOOGLE_SHEETS_SHEET_NAME=Listings
+GOOGLE_SERVICE_ACCOUNT_KEY_FILE=/Users/yourname/Documents/la-apartment-dashboard/google-service-account.json
+```
+
+The dashboard defaults are aligned to that Apartments.com search URL:
+
+- apartments only
+- minimum `2` bedrooms
+- minimum `2` bathrooms
+- maximum rent `$4000`
+- minimum `1000` sq ft
+- `fitness center`
+- the map boundary encoded by the `bb=` query parameter
+
+The scraper now walks paginated results one page at a time with a built-in delay between page loads. By default it waits `3500` ms between pages, waits `4500` ms between different ZIP searches, and stops after `12` pages per ZIP as a safety guard; you can tune those with `UCD_PAGE_DELAY_MS`, `UCD_SEARCH_DELAY_MS`, and `UCD_MAX_PAGES`.
+
+Instead of relying on one broad map-bounded search, the default scrape strategy now hits one Apartments.com ZIP page at a time for your allowed ZIP codes, plus any extra locality pages you specify such as `hollywood-ca`, and then dedupes the combined results. That is a much better fit for your Westside + central LA target area.
+
+## Google Sheets setup
+
+1. In Google Cloud, enable the Google Sheets API.
+2. Create a service account and download its JSON key.
+3. Create a Google Sheet and share it with the service account email as an editor.
+4. Set `GOOGLE_SHEETS_SPREADSHEET_ID` and either `GOOGLE_SERVICE_ACCOUNT_KEY_FILE` or `GOOGLE_SERVICE_ACCOUNT_JSON`.
+5. Run `npm run scrape:selenium`.
+
+Each scrape overwrites the `Listings` tab with one row per apartment. The exported columns include scrape timestamp, listing title, price, beds, baths, square footage, availability date, address, contact info, pet/parking flags, description, and source metadata.
+
+## ZIP allowlist
+
+The scraper can keep only listings whose parsed address ZIP is in your selected set. Set `ALLOWED_ZIP_CODES` as a comma-separated list.
+
+The current default allowlist is:
+
+- `90004`
+- `90005`
+- `90020`
+- `90025`
+- `90029`
+- `90064`
+- `90066`
+- `90291`
+- `90292`
+
+The default locality allowlist also includes:
+
+- `Hollywood`
 
 ## Cheapest recommended setup
 
-Use this architecture:
+1. Run the undetected Chrome scrape on your Mac.
+2. Keep the dashboard deployed separately on Render.
+3. Sync scraped results from your Mac to the deployed dashboard.
 
-1. Deploy the dashboard to Render.
-2. Run the scraper on your own Mac.
-3. Sync the scraped results from your Mac to the deployed dashboard.
-4. Optionally add Supabase so the deployed cache survives service restarts.
-
-This is the sweet spot because the website hosting is cheap, while the browser scrape stays on a machine that already has Chrome and looks more like a normal user session.
+This is cheaper and more reliable than trying to run browser automation inside a low-cost hosted container.
 
 ## Render setup
 
-You can deploy with the included [render.yaml](/Users/kellenriley/Documents/la-apartment-dashboard/render.yaml).
+The included [render.yaml](/Users/kellenriley/Documents/la-apartment-dashboard/render.yaml) is configured for the dashboard-only setup.
 
-### Render environment
-
-Set these in Render:
+Set these env vars in Render:
 
 - `NODE_ENV=production`
 - `ALLOW_SERVER_REFRESH=false`
 - `SYNC_SECRET=<a long random string>`
 
-Optional but recommended:
+Optional:
 
 - `SUPABASE_URL=<your project URL>`
 - `SUPABASE_SERVICE_ROLE_KEY=<service role key>`
 - `SUPABASE_LISTING_CACHE_TABLE=listing_cache`
 
-If you skip Supabase, the app still works, but imported data may be lost when the service is rebuilt or restarted.
+With this setup, Render serves the dashboard and stored data, while your Mac handles scraping.
 
-## Supabase setup
+## Local scrape and sync
 
-1. Create a Supabase project.
-2. Open the SQL editor.
-3. Run [schema.sql](/Users/kellenriley/Documents/la-apartment-dashboard/supabase/schema.sql).
-4. Copy your project URL and service role key into Render env vars.
-
-## Local Mac sync setup
-
-Create a local `.env` from [.env.example](/Users/kellenriley/Documents/la-apartment-dashboard/.env.example) and fill in:
-
-- `REMOTE_DASHBOARD_URL`
-- `SYNC_SECRET`
-- `CHROME_PATH`
-- `APARTMENTS_USER_DATA_DIR`
-
-Then run:
+Run a local scrape only:
 
 ```bash
-npm install
+npm run scrape:uc
+```
+
+Run scrape plus sync to your deployed dashboard:
+
+```bash
 npm run scrape:sync
 ```
 
-That command:
+## If scraping gets blocked
 
-- opens Apartments.com through local Chrome
-- parses the visible LA listings
-- saves the cache locally
-- sends the cache to your deployed dashboard through `/api/import`
+The scraper saves debug snapshots to `data/debug/` and can pause for manual recovery.
 
-## Scheduling on your Mac
+Typical recovery flow:
 
-You have a ready-made LaunchAgent template in [com.laapartmentradar.scrape.plist](/Users/kellenriley/Documents/la-apartment-dashboard/ops/com.laapartmentradar.scrape.plist).
-
-Edit the command inside it to set:
-
-- your real `REMOTE_DASHBOARD_URL`
-- your real `SYNC_SECRET`
-
-Then load it:
-
-```bash
-cp ops/com.laapartmentradar.scrape.plist ~/Library/LaunchAgents/com.laapartmentradar.scrape.plist
-launchctl unload ~/Library/LaunchAgents/com.laapartmentradar.scrape.plist 2>/dev/null || true
-launchctl load ~/Library/LaunchAgents/com.laapartmentradar.scrape.plist
-```
-
-It is set to run three times a day by default.
+1. Quit Chrome completely.
+2. Reuse a stable undetected Chrome profile directory.
+3. Run `npm run scrape:uc`.
+4. If the browser lands on an access-denied page, manually navigate until listings are visible.
+5. Return to Terminal and press Enter when prompted.
 
 ## Useful commands
 
 ```bash
 npm run dev
+npm run scrape:uc
+npm run scrape:selenium
 npm run scrape:apartments
 npm run sync:remote
 npm run scrape:sync
 ```
 
-## Deploy options
+`scrape:selenium` and `scrape:apartments` are kept as compatibility aliases and now use the same undetected-chromedriver path.
 
-This app works well on:
+## Pipeline artifacts
 
-- [Render](https://render.com/)
-- [Railway](https://railway.app/)
-- [Fly.io](https://fly.io/)
+The app maintains these local files:
+
+- `data/latest-listings.json`
+- `data/seen.json`
+- `data/review_queue.json`
+- `data/favorites.json`
+- `data/last_run.json`
+- `data/logs/*.jsonl`
 
 ## Project structure
 
@@ -155,6 +245,8 @@ src/
   adapters/
     apartments.js
     seed.js
+  python/
+    uc_scrape.py
   scripts/
     scrape-apartments.js
     scrape-and-sync.js
@@ -164,14 +256,12 @@ src/
 data/
   latest-listings.json
   seed-listings.json
-ops/
-  com.laapartmentradar.scrape.plist
+render.yaml
 supabase/
   schema.sql
 ```
 
-## Next upgrades I’d recommend
+## Notes
 
-- add favorites, notes, and thumbs-up/down scoring
-- improve the Apartments.com parser with a profile/session that consistently passes bot protection
-- add neighborhood scoring and “send me only new matches” notifications
+- This scraper is local-first.
+- If Apartments.com changes page text or layout, the parser in [apartments.js](/Users/kellenriley/Documents/la-apartment-dashboard/src/adapters/apartments.js) may need a small refresh.

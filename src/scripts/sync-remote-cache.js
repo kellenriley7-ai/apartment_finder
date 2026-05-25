@@ -1,3 +1,5 @@
+import "dotenv/config";
+
 import { loadExistingPayload } from "./lib/cache-payload.js";
 
 const remoteUrl = process.env.REMOTE_DASHBOARD_URL;

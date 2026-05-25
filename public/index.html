@@ -33,7 +33,7 @@
         <div class="hero-panel">
           <div class="hero-stat">
             <span>Current search zone</span>
-            <strong id="heroNeighborhoods">Silver Lake, Los Feliz, Echo Park</strong>
+            <strong id="heroNeighborhoods">Hollywood, West Hollywood, Century City, East Hollywood</strong>
           </div>
           <div class="hero-stat">
             <span>Last refresh</span>
@@ -41,7 +41,7 @@
           </div>
           <div class="hero-stat">
             <span>Sources</span>
-            <strong>Apartments.com browser scrape + optional sample data</strong>
+            <strong>Selenium Chrome + optional sample data</strong>
           </div>
         </div>
       </header>
@@ -58,6 +58,16 @@
 
           <form id="filtersForm" class="filters-grid">
             <label>
+              Areas
+              <input
+                id="areaNames"
+                name="areaNames"
+                type="text"
+                placeholder="Hollywood, West Hollywood, Century City, East Hollywood"
+              />
+            </label>
+
+            <label>
               Neighborhoods
               <textarea
                 id="neighborhoods"
@@ -65,6 +75,16 @@
                 rows="3"
                 placeholder="Silver Lake, Los Feliz, Culver City"
               ></textarea>
+            </label>
+
+            <label>
+              ZIP Codes
+              <input
+                id="zipCodes"
+                name="zipCodes"
+                type="text"
+                placeholder="90004, 90005, 90020"
+              />
             </label>
 
             <div class="two-up">
@@ -127,8 +147,8 @@
               <fieldset class="source-fieldset">
                 <legend>Sources</legend>
                 <label class="toggle">
-                  <input id="sourceApartments" name="sources" type="checkbox" value="apartments" />
-                  <span>Apartments.com</span>
+                  <input id="sourceSelenium" name="sources" type="checkbox" value="selenium" />
+                  <span>Selenium</span>
                 </label>
                 <label class="toggle">
                   <input id="sourceSeed" name="sources" type="checkbox" value="seed" />
@@ -155,6 +175,11 @@
             <div id="sourceSummary" class="source-summary"></div>
           </div>
 
+          <div class="pipeline-grid">
+            <section id="reviewQueuePanel" class="pipeline-panel"></section>
+            <section id="sourceHealthPanel" class="pipeline-panel"></section>
+          </div>
+
           <div id="statusBanner" class="status-banner" hidden></div>
           <div id="listingsGrid" class="listings-grid"></div>
         </section>
@@ -172,6 +197,11 @@
         <p class="listing-details"></p>
         <p class="listing-description"></p>
         <div class="listing-flags"></div>
+        <div class="listing-actions">
+          <button class="ghost-button small-button" data-action="favorite" type="button">Save</button>
+          <button class="ghost-button small-button" data-action="shortlist" type="button">Shortlist</button>
+          <button class="ghost-button small-button" data-action="dismissed" type="button">Pass</button>
+        </div>
         <div class="listing-footer">
           <span class="listing-time"></span>
           <a class="listing-link" target="_blank" rel="noreferrer">Open listing</a>

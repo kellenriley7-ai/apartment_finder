@@ -4,6 +4,8 @@ const metricsGrid = document.querySelector("#metricsGrid");
 const statusBanner = document.querySelector("#statusBanner");
 const resultsHeadline = document.querySelector("#resultsHeadline");
 const sourceSummary = document.querySelector("#sourceSummary");
+const reviewQueuePanel = document.querySelector("#reviewQueuePanel");
+const sourceHealthPanel = document.querySelector("#sourceHealthPanel");
 const template = document.querySelector("#listingTemplate");
 
 const refreshButton = document.querySelector("#refreshButton");
@@ -17,6 +19,7 @@ const STORAGE_KEY = "la-apartment-radar-preset";
 
 let defaultFilters = null;
 let currentFilters = null;
+let currentPayload = null;
 
 function parseBoolean(value) {
   return value === "true" || value === "1" || value === true;
@@ -72,7 +75,9 @@ function getFiltersFromUrl() {
   }
 
   return {
+    areaNames: params.get("areaNames") || "",
     neighborhoods: params.get("neighborhoods") || "",
+    zipCodes: params.get("zipCodes") || "",
     minPrice: parseNumberOrEmpty(params.get("minPrice")),
     maxPrice: parseNumberOrEmpty(params.get("maxPrice")),
     minBeds: parseNumberOrEmpty(params.get("minBeds")),
@@ -88,9 +93,11 @@ function getFiltersFromUrl() {
 }
 
 function hydrateForm(filters) {
+  form.areaNames.value = Array.isArray(filters.areaNames) ? filters.areaNames.join(", ") : filters.areaNames || "";
   form.neighborhoods.value = Array.isArray(filters.neighborhoods)
     ? filters.neighborhoods.join(", ")
     : filters.neighborhoods || "";
+  form.zipCodes.value = Array.isArray(filters.zipCodes) ? filters.zipCodes.join(", ") : filters.zipCodes || "";
   form.minPrice.value = filters.minPrice ?? "";
   form.maxPrice.value = filters.maxPrice ?? "";
   form.minBeds.value = filters.minBeds ?? "";
@@ -104,7 +111,7 @@ function hydrateForm(filters) {
   form.querySelectorAll('input[name="sources"]').forEach((checkbox) => {
     checkbox.checked = (filters.sources || []).includes(checkbox.value);
   });
-  heroNeighborhoods.textContent = form.neighborhoods.value || "All LA";
+  heroNeighborhoods.textContent = form.areaNames.value || form.neighborhoods.value || "All LA";
 }
 
 function readFormFilters() {
@@ -113,7 +120,15 @@ function readFormFilters() {
   );
 
   return {
+    areaNames: form.areaNames.value
+      .split(",")
+      .map((value) => value.trim())
+      .filter(Boolean),
     neighborhoods: form.neighborhoods.value
+      .split(",")
+      .map((value) => value.trim())
+      .filter(Boolean),
+    zipCodes: form.zipCodes.value
       .split(",")
       .map((value) => value.trim())
       .filter(Boolean),
@@ -173,12 +188,16 @@ function formatRelativeDate(dateString) {
   return formatter.format(Math.round(diffHours / 24), "day");
 }
 
-function renderMetrics(stats) {
+function formatTimestamp(value) {
+  return value ? new Date(value).toLocaleString() : "Not yet run";
+}
+
+function renderMetrics(stats, reviewStats = {}) {
   const cards = [
     { label: "Matches", value: stats.total ?? 0 },
     { label: "Average price", value: stats.avgPrice ? formatMoney(stats.avgPrice) : "N/A" },
-    { label: "Pet-friendly", value: stats.petFriendly ?? 0 },
-    { label: "With parking", value: stats.parking ?? 0 }
+    { label: "Review queue", value: reviewStats.totalQueued ?? 0 },
+    { label: "Saved", value: reviewStats.favorites ?? 0 }
   ];
 
   metricsGrid.innerHTML = cards
@@ -199,11 +218,22 @@ function renderSourceSummary(items) {
   items.forEach((item) => {
     const pill = document.createElement("span");
     pill.className = "pill";
-    pill.textContent = item.ok ? `${item.label}: ${item.count}` : `${item.label}: unavailable`;
+    pill.textContent = item.ok
+      ? `${item.label}: ${item.fetched ?? item.count ?? 0} fetched`
+      : `${item.label}: unavailable`;
     pill.style.background = item.ok ? "rgba(47, 111, 79, 0.12)" : "rgba(162, 48, 35, 0.1)";
     pill.style.color = item.ok ? "#2f6f4f" : "#8d2c22";
     sourceSummary.appendChild(pill);
   });
+}
+
+function statusLabel(status) {
+  return {
+    pending: "Pending",
+    reviewing: "Reviewing",
+    shortlisted: "Shortlisted",
+    dismissed: "Passed"
+  }[status] || "Unreviewed";
 }
 
 function listingMeta(listing) {
@@ -225,8 +255,80 @@ function listingMeta(listing) {
     parts.push(`${listing.sqft} sq ft`);
   }
 
+  if (listing.zipCode) {
+    parts.push(listing.zipCode);
+  }
+
   parts.push(listing.neighborhood || "Los Angeles");
   return parts.join(" • ");
+}
+
+function renderPipeline(meta) {
+  const queueItems = (meta.reviewQueue || [])
+    .map(
+      (entry) => `
+        <div class="pipeline-item">
+          <div>
+            <strong>${entry.title}</strong>
+            <p>${formatMoney(entry.price)} • ${entry.address}</p>
+          </div>
+          <div class="pipeline-item-end">
+            <span class="pill tiny-pill">${statusLabel(entry.status)}</span>
+            <span class="pipeline-time">${formatRelativeDate(entry.queuedAt)}</span>
+          </div>
+        </div>
+      `
+    )
+    .join("");
+
+  reviewQueuePanel.innerHTML = `
+    <div class="panel-header">
+      <div>
+        <p class="section-kicker">Review Queue</p>
+        <h3>${meta.reviewStats?.totalQueued ?? 0} tracked listings</h3>
+      </div>
+      <div class="panel-stats">
+        <span class="pill tiny-pill">Pending ${meta.reviewStats?.pending ?? 0}</span>
+        <span class="pill tiny-pill">Shortlisted ${meta.reviewStats?.shortlisted ?? 0}</span>
+      </div>
+    </div>
+    <div class="pipeline-list">
+      ${queueItems || '<p class="pipeline-empty">New matches will land here after refresh.</p>'}
+    </div>
+  `;
+
+  const run = meta.lastRun;
+  const sourceRows = (run?.sources || meta.sourceSummary || [])
+    .map(
+      (source) => `
+        <div class="pipeline-item">
+          <div>
+            <strong>${source.label}</strong>
+            <p>${source.ok ? `${source.fetched ?? source.count ?? 0} fetched • ${source.new ?? 0} new • ${source.queued ?? 0} queued` : source.error || "Unavailable"}</p>
+          </div>
+          <span class="pill tiny-pill ${source.ok ? "ok-pill" : "bad-pill"}">${source.ok ? "Healthy" : "Needs attention"}</span>
+        </div>
+      `
+    )
+    .join("");
+
+  sourceHealthPanel.innerHTML = `
+    <div class="panel-header">
+      <div>
+        <p class="section-kicker">Source Health</p>
+        <h3>Latest pipeline run</h3>
+      </div>
+      <span class="pipeline-time">${formatTimestamp(run?.timestamp || meta.lastRefreshAt)}</span>
+    </div>
+    <div class="panel-stats">
+      <span class="pill tiny-pill">Fetched ${run?.totalFetched ?? 0}</span>
+      <span class="pill tiny-pill">New ${run?.totalNew ?? 0}</span>
+      <span class="pill tiny-pill">Queued ${run?.totalQueued ?? 0}</span>
+    </div>
+    <div class="pipeline-list">
+      ${sourceRows || '<p class="pipeline-empty">No run history yet.</p>'}
+    </div>
+  `;
 }
 
 function renderListings(listings) {
@@ -256,35 +358,48 @@ function renderListings(listings) {
 
     const link = node.querySelector(".listing-link");
     link.href = listing.url;
-    link.textContent =
-      listing.sourceKey === "apartments" ? "Open Apartments.com search" : "Open listing";
+    link.textContent = "Open source listing";
 
     const flags = node.querySelector(".listing-flags");
-    if (listing.petFriendly) {
-      const flag = document.createElement("span");
-      flag.className = "flag";
-      flag.textContent = "Pet friendly";
-      flags.appendChild(flag);
-    }
+    [listing.petFriendly ? "Pet friendly" : "", listing.parking ? "Parking" : "", listing.contact || "", statusLabel(listing.reviewStatus)]
+      .filter(Boolean)
+      .forEach((label) => {
+        const flag = document.createElement("span");
+        flag.className = "flag";
+        flag.textContent = label;
+        flags.appendChild(flag);
+      });
 
-    if (listing.parking) {
-      const flag = document.createElement("span");
-      flag.className = "flag";
-      flag.textContent = "Parking";
-      flags.appendChild(flag);
-    }
+    const card = node.querySelector(".listing-card");
+    card.dataset.id = listing.id;
 
-    if (listing.contact) {
-      const flag = document.createElement("span");
-      flag.className = "flag";
-      flag.textContent = listing.contact;
-      flags.appendChild(flag);
-    }
+    const favoriteButton = node.querySelector('[data-action="favorite"]');
+    favoriteButton.dataset.id = listing.id;
+    favoriteButton.textContent = listing.isFavorite ? "Saved" : "Save";
+
+    const shortlistButton = node.querySelector('[data-action="shortlist"]');
+    shortlistButton.dataset.id = listing.id;
+    shortlistButton.textContent = listing.reviewStatus === "shortlisted" ? "Shortlisted" : "Shortlist";
+
+    const passButton = node.querySelector('[data-action="dismissed"]');
+    passButton.dataset.id = listing.id;
+    passButton.textContent = listing.reviewStatus === "dismissed" ? "Passed" : "Pass";
 
     fragment.appendChild(node);
   });
 
   listingsGrid.appendChild(fragment);
+}
+
+async function requestJson(endpoint, options = {}) {
+  const response = await fetch(endpoint, options);
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(data.error || `Request failed with status ${response.status}`);
+  }
+
+  return data;
 }
 
 async function requestListings(endpoint, method, filters) {
@@ -298,12 +413,7 @@ async function requestListings(endpoint, method, filters) {
     options.body = JSON.stringify(filters);
   }
 
-  const response = await fetch(url, options);
-  if (!response.ok) {
-    throw new Error(`Request failed with status ${response.status}`);
-  }
-
-  return response.json();
+  return requestJson(url, options);
 }
 
 async function loadListings({ forceRefresh = false } = {}) {
@@ -320,9 +430,11 @@ async function loadListings({ forceRefresh = false } = {}) {
       filters
     );
 
+    currentPayload = payload;
     currentFilters = payload.filters;
-    renderMetrics(payload.meta.stats);
+    renderMetrics(payload.meta.stats, payload.meta.reviewStats);
     renderSourceSummary(payload.meta.sourceSummary);
+    renderPipeline(payload.meta);
     renderListings(payload.listings);
 
     resultsHeadline.textContent = `${payload.listings.length} apartment matches`;
@@ -336,6 +448,24 @@ async function loadListings({ forceRefresh = false } = {}) {
   } catch (error) {
     setStatus(error instanceof Error ? error.message : "Could not load listings.", "error");
   }
+}
+
+async function toggleFavorite(id) {
+  await requestJson(`/api/listings/${encodeURIComponent(id)}/favorite`, {
+    method: "POST"
+  });
+  await loadListings();
+}
+
+async function setReviewStatus(id, status) {
+  await requestJson(`/api/review-queue/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ status })
+  });
+  await loadListings();
 }
 
 async function initialize() {
@@ -378,6 +508,37 @@ shareButton.addEventListener("click", async () => {
     window.setTimeout(clearStatus, 1800);
   } catch {
     setStatus(shareUrl);
+  }
+});
+
+listingsGrid.addEventListener("click", async (event) => {
+  const button = event.target.closest("button[data-action]");
+  if (!button) {
+    return;
+  }
+
+  const id = button.dataset.id;
+  const action = button.dataset.action;
+  if (!id || !action) {
+    return;
+  }
+
+  try {
+    if (action === "favorite") {
+      await toggleFavorite(id);
+      return;
+    }
+
+    if (action === "shortlist") {
+      await setReviewStatus(id, "shortlisted");
+      return;
+    }
+
+    if (action === "dismissed") {
+      await setReviewStatus(id, "dismissed");
+    }
+  } catch (error) {
+    setStatus(error instanceof Error ? error.message : "Could not update listing.", "error");
   }
 });
 

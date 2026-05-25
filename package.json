@@ -7,13 +7,16 @@
   "scripts": {
     "dev": "node src/server.js",
     "start": "NODE_ENV=production node src/server.js",
+    "scrape:uc": "node src/scripts/scrape-apartments.js",
+    "scrape:selenium": "node src/scripts/scrape-apartments.js",
     "scrape:apartments": "node src/scripts/scrape-apartments.js",
     "sync:remote": "node src/scripts/sync-remote-cache.js",
     "scrape:sync": "node src/scripts/scrape-and-sync.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.53.0",
+    "dotenv": "^16.6.1",
     "express": "^4.21.2",
-    "puppeteer-core": "^25.0.4"
+    "googleapis": "^150.0.1"
   }
 }

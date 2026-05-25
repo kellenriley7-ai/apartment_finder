@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -7,6 +7,8 @@ import { createClient } from "@supabase/supabase-js";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const cachePath = path.resolve(__dirname, "../data/latest-listings.json");
+const dataDir = path.resolve(__dirname, "../data");
+const logsDir = path.resolve(dataDir, "logs");
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const tableName = process.env.SUPABASE_LISTING_CACHE_TABLE || "listing_cache";
@@ -36,6 +38,37 @@ async function readFileCache() {
 
 async function writeFileCache(payload) {
   await writeFile(cachePath, `${JSON.stringify(payload, null, 2)}\n`, "utf-8");
+}
+
+function resolveArtifactPath(name) {
+  return path.resolve(dataDir, name);
+}
+
+export async function readJsonArtifact(name, fallback) {
+  try {
+    const raw = await readFile(resolveArtifactPath(name), "utf-8");
+    return JSON.parse(raw);
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
+      return fallback;
+    }
+
+    throw error;
+  }
+}
+
+export async function writeJsonArtifact(name, payload) {
+  await writeFile(resolveArtifactPath(name), `${JSON.stringify(payload, null, 2)}\n`, "utf-8");
+}
+
+export async function appendJsonLog(name, payload) {
+  const logPath = path.resolve(logsDir, name);
+  const line = `${JSON.stringify(payload)}\n`;
+  await mkdir(logsDir, { recursive: true });
+  await writeFile(logPath, line, {
+    encoding: "utf-8",
+    flag: "a"
+  });
 }
 
 export async function readListingsCache() {
